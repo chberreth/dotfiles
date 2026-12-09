@@ -12,6 +12,17 @@ Check the installation with `quarto --version` and `quarto check`.
 Commit and push the dotfiles changes so future machines and Codespaces receive
 the installer through the normal chezmoi setup.
 
+## GitHub CLI
+
+`chezmoi apply` installs GitHub CLI (`gh`) 2.106.1 on Linux (x86_64 or ARM64)
+using `.chezmoiscripts/run_once_11-install-gh.sh`. Like the Quarto installer, it
+verifies the official release's SHA-256 checksum, installs under
+`~/.local/share/gh-cli/`, and links `gh` into `~/.local/bin`. Existing
+installations are left unchanged.
+
+In Codespaces, `gh` uses the preset `GITHUB_TOKEN` automatically. Check with
+`gh auth status`.
+
 
 ## Initialize project
 
