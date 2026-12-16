@@ -2,3 +2,11 @@
 install.sh
 LICENSE
 README.md
+{{- if env "CODESPACES" }}
+# Host-only: tooling for SSH-ing *into* codespaces
+.local/bin/cs-proxy
+.local/bin/cs-hosts
+{{- else }}
+# Codespace-only: Bayer gateway token helper for Claude Code
+.claude/bayer-token.sh
+{{- end }}

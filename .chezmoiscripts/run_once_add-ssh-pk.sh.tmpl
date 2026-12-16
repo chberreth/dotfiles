@@ -9,6 +9,11 @@ ID_RSA_FILENAME=$SSH_DIR/id_rsa
 if [ -f $ID_RSA_FILENAME ]; then
     echo "SSH private key already exists"
     exit 0
+elif [ -z "${GH_ID_RSA:-}" ]; then
+    # Codespace secret unavailable: ~/.zshrc (ensure_gh_ssh_key) writes the
+    # key later from GH_ID_RSA_B64 pushed via ~/.config/bayer/secrets.env.
+    echo "GH_ID_RSA not set, skipping SSH private key"
+    exit 0
 else
     echo "Adding SSH private key"
     mkdir -p $SSH_DIR

@@ -258,12 +258,16 @@ fi
 # Set up fzf key bindings and fuzzy completion
 [ -f ~/.fzf.zsh ] && source ~/.fzf.zsh
 
-# Databricks PAT profiles (GitHub Codespaces)
-# Adds [User-PAT-PRD] / [User-PAT-QAS] / [User-PAT-DEV] to $DATABRICKS_CONFIG_FILE from the
-# codespace secrets DATABRICKS_HOST_<ENV> / DATABRICKS_USER_PAT_<ENV> if they
-# are missing. Over SSH the secrets are only exported in login shells, so fall
-# back to the Codespaces secrets file (values are base64-encoded).
-_dbx_secret() {
+# ─────────────────────────────────────────
+# GitHub Codespaces: secrets, SSH key, Databricks profiles
+# ─────────────────────────────────────────
+# Secret lookup order (first non-empty wins):
+#   1. Codespace user secret in the environment (login shells)
+#   2. Codespace secrets file (over SSH, secrets are only exported in login
+#      shells; values there are base64-encoded)
+#   3. ~/.config/bayer/secrets.env, pushed from the host by cs-proxy on every
+#      SSH connect (fallback for when Codespace secrets are unavailable)
+_codespace_secret() {
   local name=$1 line
   local f=${CODESPACES_SECRETS_FILE:-/workspaces/.codespaces/shared/.env-secrets}
   if [[ -n ${(P)name} ]]; then
@@ -273,12 +277,44 @@ _dbx_secret() {
   fi
 }
 
+# Exports KEY=value lines from ~/.config/bayer/secrets.env unless a Codespace
+# secret (1./2. above) already provides KEY. Values are taken literally, not
+# evaluated: no `export`, no quotes, one line per value.
+load_bayer_secrets() {
+  local f=$HOME/.config/bayer/secrets.env line key
+  [[ -r $f ]] || return 0
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ $line =~ '^[A-Za-z_][A-Za-z0-9_]*=' ]] || continue
+    key=${line%%=*}
+    [[ -n $(_codespace_secret "$key") ]] || export "$line"
+  done < "$f"
+}
+
+# Writes ~/.ssh/id_rsa (used for git@github.com remotes) if missing or empty.
+# GH_ID_RSA (Codespace secret) has priority; GH_ID_RSA_B64 (base64, from
+# secrets.env) is the fallback.
+ensure_gh_ssh_key() {
+  local key_file=$HOME/.ssh/id_rsa key
+  [[ -s $key_file ]] && return 0
+  key=$(_codespace_secret GH_ID_RSA)
+  [[ -n $key ]] || key=$(print -r -- "${GH_ID_RSA_B64:-}" | base64 -d 2>/dev/null)
+  if [[ -z $key ]]; then
+    print -u2 "ssh: neither GH_ID_RSA nor GH_ID_RSA_B64 available, ~/.ssh/id_rsa not written"
+    return 0
+  fi
+  ( umask 077; mkdir -p ${key_file:h}; print -r -- "$key" > "$key_file" )
+  chmod 600 "$key_file"
+  print "ssh: wrote ${key_file}"
+}
+
+# Adds [User-PAT-PRD] / [User-PAT-QAS] / [User-PAT-DEV] to $DATABRICKS_CONFIG_FILE
+# from DATABRICKS_HOST_<ENV> / DATABRICKS_USER_PAT_<ENV> if they are missing.
 ensure_databricks_pat_profiles() {
   local cfg=${DATABRICKS_CONFIG_FILE:-$HOME/.databrickscfg} env host token
   for env in PRD QAS DEV; do
     grep -q "^\[User-PAT-${env}\]" "$cfg" 2>/dev/null && continue
-    host=$(_dbx_secret DATABRICKS_HOST_${env})
-    token=$(_dbx_secret DATABRICKS_USER_PAT_${env})
+    host=$(_codespace_secret DATABRICKS_HOST_${env})
+    token=$(_codespace_secret DATABRICKS_USER_PAT_${env})
     if [[ -z $host || -z $token ]]; then
       print -u2 "databricks: no secrets for ${env}, skipping User-PAT-${env}"
       continue
@@ -289,5 +325,7 @@ ensure_databricks_pat_profiles() {
 }
 
 if [[ $CODESPACES == true ]]; then
+  load_bayer_secrets
+  ensure_gh_ssh_key
   ensure_databricks_pat_profiles
 fi
