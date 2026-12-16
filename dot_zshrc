@@ -277,8 +277,22 @@ _codespace_secret() {
   fi
 }
 
-# Exports KEY=value lines from ~/.config/bayer/secrets.env unless a Codespace
-# secret (1./2. above) already provides KEY. Values are taken literally, not
+# Exports all Codespace secrets from the secrets file. Over SSH they are only
+# exported in login shells, so a normal (non-login) terminal would lack them.
+load_codespace_secrets() {
+  local f=${CODESPACES_SECRETS_FILE:-/workspaces/.codespaces/shared/.env-secrets} line key value
+  [[ -r $f ]] || return 0
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ $line =~ '^[A-Za-z_][A-Za-z0-9_]*=' ]] || continue
+    key=${line%%=*}
+    [[ -n ${(P)key} ]] && continue
+    value=$(print -r -- "${line#*=}" | base64 -d 2>/dev/null) || continue
+    [[ -n $value ]] && export "$key=$value"
+  done < "$f"
+}
+
+# Fallback: exports KEY=value lines from ~/.config/bayer/secrets.env for keys
+# not already set (Codespace secrets win). Values are taken literally, not
 # evaluated: no `export`, no quotes, one line per value.
 load_bayer_secrets() {
   local f=$HOME/.config/bayer/secrets.env line key
@@ -286,7 +300,7 @@ load_bayer_secrets() {
   while IFS= read -r line || [[ -n $line ]]; do
     [[ $line =~ '^[A-Za-z_][A-Za-z0-9_]*=' ]] || continue
     key=${line%%=*}
-    [[ -n $(_codespace_secret "$key") ]] || export "$line"
+    [[ -n ${(P)key} ]] || export "$line"
   done < "$f"
 }
 
@@ -325,6 +339,7 @@ ensure_databricks_pat_profiles() {
 }
 
 if [[ $CODESPACES == true ]]; then
+  load_codespace_secrets
   load_bayer_secrets
   ensure_gh_ssh_key
   ensure_databricks_pat_profiles

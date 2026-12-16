@@ -18,3 +18,5 @@
 *.pyc
 .tox
 .venv
+
+**/.claude/settings.local.json
